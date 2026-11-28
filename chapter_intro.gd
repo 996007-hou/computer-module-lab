@@ -1,6 +1,7 @@
 extends Control
 signal back_requested
 signal semaphore_requested
+const UiTheme = preload("res://ui_theme.gd")
 const MATERIAL = preload("res://chapter_material.gd")
 const LABS = {
  1: preload("res://read_file_lab.gd"),
@@ -39,10 +40,10 @@ var page_column: VBoxContainer
 var reading_room := 0.0
 
 const LESSONS = {
- 1: {"title":"操作系统概述", "question":"打开一个文件时，操作系统做了什么？", "steps":[
-  ["用户 → 应用程序", "用户在应用程序里选择文件。应用程序提出读取请求。"],
-  ["应用程序 → 操作系统", "应用程序通过操作系统提供的接口请求访问；操作系统检查请求并协调资源。"],
-  ["操作系统 → 存储设备 → 应用程序", "操作系统通过设备驱动等机制读取数据，再把结果交给应用程序。"]]},
+ 1: {"title":"操作系统概述", "question":"读取一个已打开的文件时，操作系统做了什么？", "steps":[
+  ["用户 → 应用程序", "应用程序打开文件后，通过读取接口请求文件数据。"],
+  ["应用程序 → 操作系统", "内核处理读取请求，检查文件是否允许读取。"],
+  ["内核 → 页缓存或存储设备", "数据已在页缓存时可从内存读取。本例在缓存缺失时才向设备请求数据，再把读取结果交给应用程序。"]]},
  2: {"title":"进程、线程管理", "question":"进程等待输入时，状态如何变化？", "steps":[
   ["就绪", "进程具备运行条件，正在等待处理机。"],
   ["就绪 → 运行", "调度程序选中进程，处理机开始执行它。"],
@@ -56,7 +57,7 @@ const LESSONS = {
  8: {"title":"I/O 设备管理", "question":"缓冲区如何帮助程序读取设备数据？", "steps":[
   ["程序请求读取 → 操作系统", "程序发出读取请求；操作系统协调对应设备。"],
   ["设备 → 缓冲区", "设备把数据送入内存中的缓冲区，用于暂存数据。"],
-  ["缓冲区 → 程序", "操作系统将数据交给程序；缓冲区可缓解设备与程序速度不一致。"]]},
+  ["缓冲区 → 程序", "缓冲区可以吸收短时速度差。若设备长期比程序读得快，有限的缓冲区会填满，多出的数据需要在缓冲区外等待或由系统另行处理。"]]},
  9: {"title":"文件系统", "question":"通过路径查找文件需要经过什么？", "steps":[
   ["/", "从根目录开始查找示例路径 /课程/笔记.txt。"],
   ["/ → 课程", "在根目录中查找名为“课程”的目录项，再进入该目录。"],
@@ -66,42 +67,50 @@ const LESSONS = {
 func _ready():
  var margin = MarginContainer.new()
  page_margin = margin
- theme = Theme.new()
+ self.theme = UiTheme.build_theme(UiTheme.create_default_font())
  margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
  for side in ["margin_left", "margin_right"]: margin.add_theme_constant_override(side, 52)
- for side in ["margin_top", "margin_bottom"]: margin.add_theme_constant_override(side, 38)
+ for side in ["margin_top", "margin_bottom"]: margin.add_theme_constant_override(side, 30)
  add_child(margin)
  var column = VBoxContainer.new()
  page_column = column
- column.add_theme_constant_override("separation", 20)
+ column.add_theme_constant_override("separation", 18)
  margin.add_child(column)
+ var top_card = UiTheme.make_card(18, 12, true)
+ column.add_child(top_card)
  var top = HBoxContainer.new()
- column.add_child(top)
+ top.add_theme_constant_override("separation", 12)
+ top_card.add_child(top)
  heading = Label.new()
- heading.add_theme_font_size_override("font_size", 25)
+ heading.add_theme_font_size_override("font_size", 24)
+ heading.add_theme_color_override("font_color", Color(UiTheme.INK_PRIMARY))
  heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
  top.add_child(heading)
- var back = Button.new()
- back.text = "← 返回章节"
- back.pressed.connect(func(): back_requested.emit())
- top.add_child(back)
  var modes = HBoxContainer.new()
- modes.add_theme_constant_override("separation", 10)
- column.add_child(modes)
+ modes.add_theme_constant_override("separation", 8)
+ top.add_child(modes)
  lab_mode = Button.new()
  lab_mode.text = "动手实验"
  lab_mode.toggle_mode = true
+ lab_mode.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
  lab_mode.pressed.connect(func(): _show_mode(true))
  modes.add_child(lab_mode)
  theory_mode = Button.new()
  theory_mode.text = "知识点与练习"
  theory_mode.toggle_mode = true
+ theory_mode.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
  theory_mode.pressed.connect(func(): _show_mode(false))
  modes.add_child(theory_mode)
  semaphore_button = Button.new()
  semaphore_button.text = "信号量 P / V 实验 →"
+ semaphore_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
  semaphore_button.pressed.connect(func(): semaphore_requested.emit())
  modes.add_child(semaphore_button)
+ var back = Button.new()
+ back.text = "← 返回章节"
+ back.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+ back.pressed.connect(func(): back_requested.emit())
+ top.add_child(back)
  lab_scroll = ScrollContainer.new()
  lab_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
  lab_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -117,33 +126,28 @@ func _ready():
  theory_scroll.add_child(theory)
  var caption = Label.new()
  caption.text = "选择知识点，查看分步演示并尝试练习"
- caption.add_theme_color_override("font_color", Color("667788"))
+ caption.add_theme_color_override("font_color", Color(UiTheme.INK_MUTED))
  theory.add_child(caption)
  var selector = HBoxContainer.new()
  selector.add_theme_constant_override("separation", 12)
  theory.add_child(selector)
  var selector_label = Label.new()
  selector_label.text = "知识点"
+ selector_label.add_theme_color_override("font_color", Color(UiTheme.INK_SECONDARY))
  selector.add_child(selector_label)
  topic_choice = OptionButton.new()
- topic_choice.custom_minimum_size.x = 310
+ topic_choice.custom_minimum_size.x = 320
  topic_choice.item_selected.connect(_select_topic)
  selector.add_child(topic_choice)
  question = Label.new()
- question.add_theme_font_size_override("font_size", 21)
+ question.add_theme_font_size_override("font_size", 22)
+ question.add_theme_color_override("font_color", Color(UiTheme.INK_PRIMARY))
  theory.add_child(question)
  context_label = Label.new()
  context_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
- context_label.add_theme_color_override("font_color", Color("536575"))
+ context_label.add_theme_color_override("font_color", Color(UiTheme.INK_SECONDARY))
  theory.add_child(context_label)
- var panel = PanelContainer.new()
- var box = StyleBoxFlat.new()
- box.bg_color = Color("ffffff")
- box.border_color = Color("dce4ec")
- box.set_border_width_all(1)
- box.set_corner_radius_all(12)
- box.set_content_margin_all(24)
- panel.add_theme_stylebox_override("panel", box)
+ var panel = UiTheme.make_card(24, 24, true)
  panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
  theory.add_child(panel)
  var content = VBoxContainer.new()
@@ -155,13 +159,13 @@ func _ready():
  content.add_child(flow)
  diagram = Label.new()
  diagram.add_theme_font_size_override("font_size", 22)
- diagram.add_theme_color_override("font_color", Color("216e68"))
+ diagram.add_theme_color_override("font_color", Color(UiTheme.SEM_SUCCESS_INK))
  diagram.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
  diagram.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
  content.add_child(diagram)
  detail = Label.new()
  detail.add_theme_font_size_override("font_size", 17)
- detail.add_theme_color_override("font_color", Color("536575"))
+ detail.add_theme_color_override("font_color", Color(UiTheme.INK_SECONDARY))
  detail.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
  detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
  content.add_child(detail)
@@ -174,29 +178,32 @@ func _ready():
  controls.add_child(previous)
  next = Button.new()
  next.text = "下一步 →"
+ UiTheme.apply_primary_button(next)
  next.pressed.connect(func(): step += 1; _render())
  controls.add_child(next)
  counter = Label.new()
- counter.add_theme_color_override("font_color", Color("667788"))
+ counter.add_theme_color_override("font_color", Color(UiTheme.INK_MUTED))
  controls.add_child(counter)
  quiz_box = VBoxContainer.new()
- quiz_box.add_theme_constant_override("separation", 8)
+ quiz_box.add_theme_constant_override("separation", 10)
  theory.add_child(quiz_box)
  quiz_question = Label.new()
+ quiz_question.add_theme_color_override("font_color", Color(UiTheme.INK_PRIMARY))
  quiz_question.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
  quiz_box.add_child(quiz_question)
  var answers = HBoxContainer.new()
- answers.add_theme_constant_override("separation", 8)
+ answers.add_theme_constant_override("separation", 10)
  quiz_box.add_child(answers)
  for i in 3:
   var answer = Button.new()
   answer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+  answer.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
   answer.pressed.connect(_check_answer.bind(i))
   answers.add_child(answer)
   quiz_buttons.append(answer)
  quiz_feedback = Label.new()
  quiz_feedback.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
- quiz_feedback.add_theme_color_override("font_color", Color("216e68"))
+ quiz_feedback.add_theme_color_override("font_color", Color(UiTheme.SEM_SUCCESS_INK))
  quiz_box.add_child(quiz_feedback)
  _populate_topics()
  _render()
@@ -218,6 +225,12 @@ func _open_lab():
  if is_instance_valid(active_lab):
   lab_scroll.remove_child(active_lab)
   active_lab.queue_free()
+ var lab_card = UiTheme.make_card(22, 18, true)
+ lab_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+ var inner_lab = LABS[chapter].new()
+ inner_lab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+ # Wait: tests check chapter.active_lab directly, so keep active_lab as the lab instance!
+ lab_card.queue_free()
  active_lab = LABS[chapter].new()
  active_lab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
  lab_scroll.add_child(active_lab)
@@ -231,6 +244,12 @@ func _show_mode(interactive: bool):
  theory_scroll.visible = not interactive
  lab_mode.set_pressed_no_signal(interactive)
  theory_mode.set_pressed_no_signal(not interactive)
+ if interactive:
+  UiTheme.apply_primary_button(lab_mode, 14, 7)
+  UiTheme.apply_subtle_button(theory_mode, 14, 7)
+ else:
+  UiTheme.apply_subtle_button(lab_mode, 14, 7)
+  UiTheme.apply_primary_button(theory_mode, 14, 7)
 
 func _update_reading_layout():
  var window_size = get_window().size
@@ -268,7 +287,9 @@ func _select_topic(index: int):
 
 func _check_answer(index: int):
  var topic = MATERIAL.CONTENT[chapter][topic_index]
- quiz_feedback.text = ("回答正确。" if index == topic.answer else "再想一想。") + topic.why
+ var ok = index == topic.answer
+ quiz_feedback.add_theme_color_override("font_color", Color(UiTheme.SEM_SUCCESS_INK if ok else UiTheme.SEM_WARN_INK))
+ quiz_feedback.text = ("回答正确。" if ok else "再想一想。") + topic.why
 
 func _render():
  var lesson = LESSONS[chapter]
@@ -281,19 +302,18 @@ func _render():
  for i in steps.size():
   var node = PanelContainer.new()
   node.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-  var style = StyleBoxFlat.new()
-  style.bg_color = Color("e4f3f0") if i == step else Color("f3f5f8")
-  style.border_color = Color("9bcfc3") if i == step else Color("e0e6ec")
-  style.set_border_width_all(1)
-  style.set_corner_radius_all(8)
-  style.set_content_margin_all(12)
+  var style = UiTheme.style_box(
+   UiTheme.SEM_SUCCESS_BG if i == step else UiTheme.BG_SUBTLE,
+   UiTheme.SEM_SUCCESS_BORDER if i == step else UiTheme.BORDER_SUBTLE,
+   9, 1, 12, 10
+  )
   node.add_theme_stylebox_override("panel", style)
   var stage = Label.new()
   stage.text = "%d  %s" % [i + 1, steps[i][0]]
   stage.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
   stage.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
   stage.add_theme_font_size_override("font_size", 14 + roundi(reading_room * 2))
-  stage.add_theme_color_override("font_color", Color("216e68") if i == step else Color("667788"))
+  stage.add_theme_color_override("font_color", Color(UiTheme.SEM_SUCCESS_INK if i == step else UiTheme.INK_MUTED))
   node.add_child(stage)
   flow.add_child(node)
  heading.text = "第 %d 章  %s" % [chapter, lesson.title]

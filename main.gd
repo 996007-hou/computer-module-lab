@@ -1,4 +1,5 @@
 extends Control
+const UiTheme = preload("res://ui_theme.gd")
 const MemoryView = preload("res://memory_view.gd")
 const ModuleCard = preload("res://module_card.gd")
 const ModuleSlot = preload("res://module_slot.gd")
@@ -23,6 +24,8 @@ var result: Label
 var view: Control
 var timer: Timer
 var play_button: Button
+var alloc_speed_button: Button
+var alloc_speed_index := 1
 var comparison: Label
 var font: SystemFont
 var preset: OptionButton
@@ -48,6 +51,10 @@ var workspace_screen: Control
 var library_scroll: ScrollContainer
 var workspace_heading: HBoxContainer
 var workspace_slots: HBoxContainer
+var focus_bar: PanelContainer
+var focus_pills: HBoxContainer
+var toggle_modules_button: Button
+var modules_expanded := false
 var semaphore_presentation := false
 var topic_panel: Control
 var topic_open := false
@@ -76,35 +83,10 @@ var windowed_mode := Window.MODE_WINDOWED
 
 func _ready():
  _fit_window_to_screen()
- font = SystemFont.new()
- font.font_names = PackedStringArray(["Microsoft YaHei", "SimHei"])
- var theme = Theme.new()
- theme.default_font = font
- theme.default_font_size = 16
- theme.set_color("font_color", "Label", Color("263342"))
- theme.set_color("font_color", "Button", Color("263342"))
- theme.set_color("font_hover_color", "Button", Color("244c78"))
- theme.set_color("font_pressed_color", "Button", Color("244c78"))
- theme.set_color("font_focus_color", "Button", Color("244c78"))
- theme.set_color("font_hover_pressed_color", "Button", Color("244c78"))
- theme.set_color("font_disabled_color", "Button", Color("536575"))
- theme.set_color("font_color", "LineEdit", Color("263342"))
- theme.set_color("font_placeholder_color", "LineEdit", Color("536575"))
- theme.set_color("font_uneditable_color", "LineEdit", Color("536575"))
- theme.set_color("font_selected_color", "LineEdit", Color("263342"))
- theme.set_color("selection_color", "LineEdit", Color("cfe0f3"))
- theme.set_color("caret_color", "LineEdit", Color("263342"))
- theme.set_stylebox("normal", "Button", style("ffffff", "d8dee7", 8, 1, 12))
- theme.set_stylebox("hover", "Button", style("eef4fa", "9cb5cc", 8, 1, 12))
- theme.set_stylebox("pressed", "Button", style("e1ebf5", "9cb5cc", 8, 1, 12))
- theme.set_stylebox("focus", "Button", style("00000000", "477ba8", 8, 2, 12))
- theme.set_stylebox("disabled", "Button", style("f0f2f5", "e1e6eb", 8, 1, 12))
- theme.set_stylebox("normal", "LineEdit", style("ffffff", "d8dee7", 7, 1, 10))
- theme.set_stylebox("focus", "LineEdit", style("ffffff", "5989b0", 7, 2, 10))
- theme.set_stylebox("read_only", "LineEdit", style("f0f2f5", "d8dee7", 7, 1, 10))
- self.theme = theme
+ font = UiTheme.create_default_font()
+ self.theme = UiTheme.build_theme(font)
  var bg = ColorRect.new()
- bg.color = Color("f7f8fa")
+ bg.color = Color(UiTheme.BG_CANVAS)
  bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
  add_child(bg)
  home_screen = _build_home()
@@ -117,40 +99,49 @@ func _ready():
  chapter_intro.back_requested.connect(_show_chapters)
  chapter_intro.semaphore_requested.connect(_open_semaphore)
  chapter_intro.visible = false
- var outer = margin_box(30, 23)
+ var outer = margin_box(28, 20)
  workspace_screen = outer
  outer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
  add_child(outer)
  var root = VBoxContainer.new()
- root.add_theme_constant_override("separation", 18)
+ root.add_theme_constant_override("separation", 14)
  outer.add_child(root)
+ var header_card = UiTheme.make_card(18, 12, true)
+ root.add_child(header_card)
  var header = HBoxContainer.new()
- root.add_child(header)
- var header_left = VBoxContainer.new()
+ header.add_theme_constant_override("separation", 10)
+ header_card.add_child(header)
+ var header_left = HBoxContainer.new()
+ header_left.add_theme_constant_override("separation", 12)
  header_left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
  header.add_child(header_left)
- header_left.add_child(label("计算机模块实验室", 25, "263342"))
- header_left.add_child(label("组合模块，理解它们如何协同工作", 14, "667788"))
+ header_left.add_child(label("计算机模块实验室", 22, UiTheme.INK_PRIMARY))
+ var subtitle_pill = UiTheme.make_pill("交互式操作系统实验台", UiTheme.SEM_INFO_BG, UiTheme.SEM_INFO_BORDER, UiTheme.SEM_INFO_INK, 12)
+ header_left.add_child(subtitle_pill)
  button("← 返回章节", header, _show_chapters)
  button("返回首页", header, _show_home)
  var reset_modules = button("清空组合", header, _clear_modules)
+ UiTheme.apply_subtle_button(reset_modules, 12, 7)
  reset_modules.tooltip_text = "移除所有模块，重新组合"
  var body = HBoxContainer.new()
  body.size_flags_vertical = Control.SIZE_EXPAND_FILL
- body.add_theme_constant_override("separation", 24)
+ body.add_theme_constant_override("separation", 20)
  root.add_child(body)
  library_scroll = ScrollContainer.new()
- library_scroll.custom_minimum_size.x = 230
+ library_scroll.custom_minimum_size.x = 248
  library_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
  library_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
  body.add_child(library_scroll)
+ var library_card = UiTheme.make_card(16, 16, true)
+ library_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+ library_scroll.add_child(library_card)
  var library = VBoxContainer.new()
- library.custom_minimum_size.x = 210
+ library.custom_minimum_size.x = 206
  library.size_flags_horizontal = Control.SIZE_EXPAND_FILL
- library.add_theme_constant_override("separation", 12)
- library_scroll.add_child(library)
- library.add_child(label("模块库", 19, "263342"))
- var intro = label("点击模块，加入右侧工作区", 13, "667788")
+ library.add_theme_constant_override("separation", 10)
+ library_card.add_child(library)
+ library.add_child(label("模块库", 18, UiTheme.INK_PRIMARY))
+ var intro = label("点击或拖拽模块加入右侧工作区", 13, UiTheme.INK_MUTED)
  intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
  library.add_child(intro)
  for item in [["program", "程序", "提出内存申请"], ["os", "操作系统", "管理系统资源"], ["memory", "内存", "提供存储空间"], ["process", "进程", "等待资源与执行"], ["cpu", "CPU", "执行进程"], ["resource", "资源", "供进程申请"], ["storage", "外存", "存放未驻留页面"]]:
@@ -158,31 +149,51 @@ func _ready():
   b.set_script(ModuleCard)
   b.module_id = item[0]
   b.module_name = item[1]
-  b.text = item[1] + "     ＋\n" + item[2]
-  b.custom_minimum_size = Vector2(200, 58)
+  b.text = item[1] + "   ＋\n" + item[2]
+  b.custom_minimum_size = Vector2(200, 56)
   b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
   var id: String = item[0]
   b.pressed.connect(func(): _add_module(id))
   library.add_child(b)
   module_buttons[id] = b
- library.add_child(spacer(8))
- var quick = button("一键组合示例", library, _add_example)
+ library.add_child(spacer(6))
+ var quick_title = label("快速组合示例", 13, UiTheme.INK_MUTED)
+ library.add_child(quick_title)
+ var quick = button("内存管理模块", library, _add_example)
+ UiTheme.apply_subtle_button(quick, 12, 7)
  quick.tooltip_text = "添加程序、操作系统和内存三个模块"
- var quick_schedule = button("组合调度模块", library, _add_schedule_example)
+ var quick_schedule = button("处理机调度模块", library, _add_schedule_example)
+ UiTheme.apply_subtle_button(quick_schedule, 12, 7)
  quick_schedule.tooltip_text = "添加进程、操作系统和 CPU 模块"
- var quick_banker = button("组合死锁模块", library, _add_banker_example)
+ var quick_banker = button("同步与死锁模块", library, _add_banker_example)
+ UiTheme.apply_subtle_button(quick_banker, 12, 7)
  quick_banker.tooltip_text = "添加进程、操作系统和资源模块"
  var main = VBoxContainer.new()
  main.size_flags_horizontal = Control.SIZE_EXPAND_FILL
  main.add_theme_constant_override("separation", 12)
  body.add_child(main)
+ focus_bar = UiTheme.make_card(14, 8, false, UiTheme.BG_SURFACE, UiTheme.BORDER_DEFAULT, 10)
+ main.add_child(focus_bar)
+ var focus_row = HBoxContainer.new()
+ focus_row.add_theme_constant_override("separation", 10)
+ focus_bar.add_child(focus_row)
+ var focus_caption = label("当前模块", 13, UiTheme.INK_MUTED)
+ focus_caption.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+ focus_row.add_child(focus_caption)
+ focus_pills = HBoxContainer.new()
+ focus_pills.add_theme_constant_override("separation", 6)
+ focus_pills.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+ focus_row.add_child(focus_pills)
+ toggle_modules_button = button("展开模块区 ▾", focus_row, _toggle_modules_panel)
+ toggle_modules_button.custom_minimum_size.y = 32
+ UiTheme.apply_subtle_button(toggle_modules_button, 12, 4)
  var section = HBoxContainer.new()
  workspace_heading = section
  main.add_child(section)
- var heading = label("组合工作区", 19, "263342")
+ var heading = label("组合工作区", 18, UiTheme.INK_PRIMARY)
  heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
  section.add_child(heading)
- module_hint = label("把三个模块放进工作区", 13, "667788")
+ module_hint = label("把三个模块放进工作区", 13, UiTheme.INK_MUTED)
  section.add_child(module_hint)
  var slots = HBoxContainer.new()
  workspace_slots = slots
@@ -196,69 +207,74 @@ func _ready():
   slot.module_added.connect(_add_module)
   slot.module_removed.connect(_remove_module)
   module_slots[item[0]] = slot
- empty_hint = panel("ffffff", "e0e5eb")
+ empty_hint = UiTheme.make_card(32, 32, true)
  empty_hint.size_flags_vertical = Control.SIZE_EXPAND_FILL
  main.add_child(empty_hint)
  var empty_box = VBoxContainer.new()
  empty_box.alignment = BoxContainer.ALIGNMENT_CENTER
+ empty_box.add_theme_constant_override("separation", 12)
  empty_hint.add_child(empty_box)
- var empty_title = label("组合模块，开始探索", 22, "263342")
+ var empty_badge = UiTheme.make_pill("模块组合引导", UiTheme.SEM_INFO_BG, UiTheme.SEM_INFO_BORDER, UiTheme.SEM_INFO_INK, 12)
+ empty_badge.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+ empty_box.add_child(empty_badge)
+ var empty_title = label("组合模块，开始探索", 24, UiTheme.INK_PRIMARY)
  empty_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
  empty_box.add_child(empty_title)
- var empty_text = label("程序 + 操作系统 + 内存 → 内存管理\n进程 + 操作系统 + CPU → 处理机调度\n进程 + 操作系统 + 资源 → 信号量 / 银行家算法\n进程 + 操作系统 + 内存 + 外存 → 页面置换", 15, "667788")
+ var empty_text = label("程序 + 操作系统 + 内存 → 内存管理（动态分区 / 分页 / 地址转换）\n进程 + 操作系统 + CPU → 处理机调度\n进程 + 操作系统 + 资源 → 信号量 / 银行家算法\n进程 + 操作系统 + 内存 + 外存 → 页面置换 / 请求调入", 15, UiTheme.INK_MUTED)
  empty_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
  empty_box.add_child(empty_text)
- topic_panel = panel("ffffff", "e0e5eb")
+ topic_panel = UiTheme.make_card(28, 24, true)
  topic_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
  main.add_child(topic_panel)
- var topic_margin = margin_box(28, 24)
- topic_panel.add_child(topic_margin)
  var topic_box = VBoxContainer.new()
  topic_box.alignment = BoxContainer.ALIGNMENT_CENTER
- topic_box.add_theme_constant_override("separation", 14)
- topic_margin.add_child(topic_box)
- topic_box.add_child(label("组合完成 · 选择一个问题", 22, "263342"))
- var link_text = label("选择模块后，系统会显示可学习的问题。", 15, "536575")
+ topic_box.add_theme_constant_override("separation", 12)
+ topic_panel.add_child(topic_box)
+ topic_box.add_child(label("组合完成 · 选择一个学习主题", 22, UiTheme.INK_PRIMARY))
+ var link_text = label("已满足实验前置条件，点击下方主题进入交互演练。", 15, UiTheme.INK_SECONDARY)
  link_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
  topic_box.add_child(link_text)
- topic_box.add_child(spacer(8))
+ topic_box.add_child(spacer(6))
  allocation_topic = button("内存分配   ·   第 6 章  →", topic_box, _start_experiment)
- allocation_topic.custom_minimum_size = Vector2(300, 48)
+ allocation_topic.custom_minimum_size = Vector2(340, 48)
  allocation_topic.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
  paging_topic = button("基本分页   ·   第 6 章  →", topic_box, _start_paging)
- paging_topic.custom_minimum_size = Vector2(300, 48)
+ paging_topic.custom_minimum_size = Vector2(340, 48)
  paging_topic.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
  address_topic = button("地址转换图解 · 页、块、段  →", topic_box, _start_address_lab)
- address_topic.custom_minimum_size = Vector2(300, 48)
+ address_topic.custom_minimum_size = Vector2(340, 48)
  address_topic.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
  schedule_topic = button("处理机调度   ·   第 4 章  →", topic_box, _start_schedule)
- schedule_topic.custom_minimum_size = Vector2(300, 48)
+ schedule_topic.custom_minimum_size = Vector2(340, 48)
  schedule_topic.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
  banker_topic = button("银行家算法   ·   第 5 章  →", topic_box, _start_banker)
- banker_topic.custom_minimum_size = Vector2(300, 48)
+ banker_topic.custom_minimum_size = Vector2(340, 48)
  banker_topic.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
  semaphore_topic = button("信号量 P / V   ·   第 3 章  →", topic_box, _start_semaphore)
- semaphore_topic.custom_minimum_size = Vector2(300, 48)
+ semaphore_topic.custom_minimum_size = Vector2(340, 48)
  semaphore_topic.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
  replacement_topic = button("页面置换   ·   第 7 章  →", topic_box, _start_replacement)
- replacement_topic.custom_minimum_size = Vector2(300, 48)
+ replacement_topic.custom_minimum_size = Vector2(340, 48)
  replacement_topic.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
  experiment_container = ScrollContainer.new()
  experiment_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
  experiment_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
  experiment_container.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
  main.add_child(experiment_container)
+ var exp_card = UiTheme.make_card(22, 18, true)
+ exp_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+ experiment_container.add_child(exp_card)
  experiment = VBoxContainer.new()
  experiment.add_theme_constant_override("separation", 12)
  experiment.size_flags_vertical = Control.SIZE_EXPAND_FILL
  experiment.size_flags_horizontal = Control.SIZE_EXPAND_FILL
- experiment_container.add_child(experiment)
+ exp_card.add_child(experiment)
  var line = HBoxContainer.new()
  line.add_theme_constant_override("separation", 10)
  experiment.add_child(line)
  button("← 主题", line, _back_to_topics)
- line.add_child(label("内存分配", 19, "263342"))
- line.add_child(label("程序大小", 14, "536575"))
+ line.add_child(label("内存分配", 20, UiTheme.INK_PRIMARY))
+ line.add_child(label("程序大小", 14, UiTheme.INK_SECONDARY))
  size_input = LineEdit.new()
  size_input.text = "180"
  size_input.custom_minimum_size = Vector2(88, 38)
@@ -280,11 +296,11 @@ func _ready():
  settings_panel = HBoxContainer.new()
  settings_panel.add_theme_constant_override("separation", 10)
  experiment.add_child(settings_panel)
- settings_panel.add_child(label("场景", 14, "536575"))
+ settings_panel.add_child(label("场景", 14, UiTheme.INK_SECONDARY))
  preset = OptionButton.new()
  for text in ["算法选择对比", "外部碎片", "精确匹配", "回收与合并", "课堂：0.1 KB 碎片"]: preset.add_item(text)
  settings_panel.add_child(preset)
- settings_panel.add_child(label("分区（正数空闲 / 负数占用）", 14, "536575"))
+ settings_panel.add_child(label("分区（正数空闲 / 负数占用）", 14, UiTheme.INK_SECONDARY))
  layout_input = LineEdit.new()
  layout_input.text = "100, -40, 500, -40, 200"
  layout_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -292,48 +308,53 @@ func _ready():
  button("紧凑", settings_panel, _compact)
  settings_panel.visible = false
  comparison_panel = VBoxContainer.new()
+ comparison_panel.add_theme_constant_override("separation", 4)
  experiment.add_child(comparison_panel)
- knowledge = label("", 14, "536575")
+ knowledge = label("", 14, UiTheme.INK_SECONDARY)
  comparison_panel.add_child(knowledge)
- comparison = label("", 14, "536575")
+ comparison = label("", 14, UiTheme.INK_SECONDARY)
  comparison.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
  comparison_panel.add_child(comparison)
- stats = label("", 13, "667788")
+ stats = label("", 13, UiTheme.INK_MUTED)
  comparison_panel.add_child(stats)
- segments_text = label("", 12, "667788")
+ segments_text = label("", 12, UiTheme.INK_MUTED)
  segments_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
  comparison_panel.add_child(segments_text)
  comparison_panel.visible = false
- guide = label("第 6 章 6.3.3  ·  选择算法后直接分配，或逐步查看查找过程。", 13, "667788")
+ guide = label("第 6 章 6.3.3  ·  选择算法后直接分配，或逐步查看查找过程。", 13, UiTheme.INK_MUTED)
  experiment.add_child(guide)
- var canvas = panel("f8fafc", "e0e5eb")
+ var canvas = UiTheme.make_card(16, 10, false, UiTheme.BG_SUBTLE, UiTheme.BORDER_SUBTLE, 12)
  canvas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
  experiment.add_child(canvas)
- var canvas_margin = margin_box(18, 8)
- canvas.add_child(canvas_margin)
  view = Control.new()
  view.set_script(MemoryView)
  view.font = font
  view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
- canvas_margin.add_child(view)
+ canvas.add_child(view)
  view.released.connect(_release)
  var controls = HBoxContainer.new()
  controls.add_theme_constant_override("separation", 10)
  experiment.add_child(controls)
  var allocate = button("立即分配", controls, _allocate_now)
+ UiTheme.apply_primary_button(allocate)
  allocate.tooltip_text = "按所选算法直接完成一次分配"
  play_button = button("▶ 自动演示", controls, _on_play)
+ alloc_speed_button = button("1x", controls, _cycle_alloc_speed)
+ alloc_speed_button.tooltip_text = "切换自动演示倍速"
+ UiTheme.apply_subtle_button(alloc_speed_button, 10, 7)
  button("逐步：下一步", controls, _next_step)
  button("重置", controls, _reset)
+ var exp_box = UiTheme.make_card(16, 12, false, UiTheme.BG_SUBTLE, UiTheme.BORDER_SUBTLE, 10)
+ experiment.add_child(exp_box)
  var explanation = VBoxContainer.new()
- explanation.add_theme_constant_override("separation", 3)
- experiment.add_child(explanation)
- phase = label("等待操作", 12, "216e68")
+ explanation.add_theme_constant_override("separation", 4)
+ exp_box.add_child(explanation)
+ phase = label("等待操作", 12, UiTheme.SEM_SUCCESS_INK)
  explanation.add_child(phase)
- result = label("", 17, "263342")
+ result = label("", 17, UiTheme.INK_PRIMARY)
  result.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
  explanation.add_child(result)
- note = label("", 14, "536575")
+ note = label("", 14, UiTheme.INK_SECONDARY)
  note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
  explanation.add_child(note)
  paging_container = ScrollContainer.new()
@@ -440,93 +461,218 @@ func _unhandled_key_input(event: InputEvent):
  get_viewport().set_input_as_handled()
 
 func _build_home() -> Control:
- var outer = margin_box(52, 38)
+ var outer = margin_box(52, 34)
  outer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+ outer.resized.connect(func():
+  var inset = maxi(44, floori((outer.size.x - 1180.0) / 2.0))
+  outer.add_theme_constant_override("margin_left", inset)
+  outer.add_theme_constant_override("margin_right", inset)
+ )
  var root = VBoxContainer.new()
- root.add_theme_constant_override("separation", 14)
+ root.add_theme_constant_override("separation", 18)
  outer.add_child(root)
  var top = HBoxContainer.new()
+ top.add_theme_constant_override("separation", 12)
  root.add_child(top)
- var brand = label("计算机模块实验室", 20, "263342")
+ var brand = label("计算机模块实验室", 20, UiTheme.INK_PRIMARY)
  brand.size_flags_horizontal = Control.SIZE_EXPAND_FILL
  top.add_child(brand)
- top.add_child(label("操作系统  /  教学原型", 13, "667788"))
- root.add_child(spacer(28))
+ top.add_child(UiTheme.make_pill("操作系统课程交互实验 · 9 章覆盖", UiTheme.SEM_INFO_BG, UiTheme.SEM_INFO_BORDER, UiTheme.SEM_INFO_INK, 12))
+ root.add_child(spacer(8))
  var lead = HBoxContainer.new()
- lead.add_theme_constant_override("separation", 42)
+ lead.add_theme_constant_override("separation", 56)
  lead.size_flags_vertical = Control.SIZE_EXPAND_FILL
  root.add_child(lead)
  var left = VBoxContainer.new()
  left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
  left.size_flags_vertical = Control.SIZE_EXPAND_FILL
  left.alignment = BoxContainer.ALIGNMENT_CENTER
- left.add_theme_constant_override("separation", 18)
+ left.add_theme_constant_override("separation", 16)
  lead.add_child(left)
- left.add_child(label("把操作系统，\n变成看得见的实验。", 35, "263342"))
- var description = label("组合进程、CPU、内存和其他模块，\n一步步理解操作系统如何管理计算机。", 17, "536575")
+ var hero_badge = UiTheme.make_pill("教学辅助 · 课堂投屏 · 课前预习", UiTheme.SEM_SUCCESS_BG, UiTheme.SEM_SUCCESS_BORDER, UiTheme.SEM_SUCCESS_INK, 12)
+ hero_badge.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+ left.add_child(hero_badge)
+ left.add_child(label("动手学操作系统", 44, UiTheme.INK_PRIMARY))
+ var description = label("跟着教材做实验，直观观察进程调度、死锁检测、内存分配与文件读写的每一步状态变化。", 18, UiTheme.INK_SECONDARY)
  description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
  left.add_child(description)
+ var highlights = HBoxContainer.new()
+ highlights.add_theme_constant_override("separation", 8)
+ left.add_child(highlights)
+ highlights.add_child(UiTheme.make_pill("9 章教材配套", UiTheme.BG_SURFACE, UiTheme.BORDER_DEFAULT, UiTheme.INK_SECONDARY, 12))
+ highlights.add_child(UiTheme.make_pill("逐步演练 & 倍速回放", UiTheme.BG_SURFACE, UiTheme.BORDER_DEFAULT, UiTheme.INK_SECONDARY, 12))
+ highlights.add_child(UiTheme.make_pill("参数即时联动", UiTheme.BG_SURFACE, UiTheme.BORDER_DEFAULT, UiTheme.INK_SECONDARY, 12))
  left.add_child(spacer(6))
- var explore = button("开始组合模块   →", left, _begin_explore)
- explore.custom_minimum_size = Vector2(250, 58)
- explore.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
- explore.add_theme_stylebox_override("normal", style("eaf1f8", "c5d5e4", 9, 1, 18))
- explore.add_theme_stylebox_override("hover", style("dbe9f6", "a8c1d8", 9, 1, 18))
- var chapters = button("按教材章节学习", left, _show_chapters)
- chapters.custom_minimum_size = Vector2(250, 45)
- chapters.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
- left.add_child(label("选择模块，或者从右侧的问题直接开始", 13, "667788"))
- var right = panel("ffffff", "e0e5eb")
- right.custom_minimum_size = Vector2(470, 420)
+ var actions = HBoxContainer.new()
+ actions.add_theme_constant_override("separation", 12)
+ left.add_child(actions)
+ var chapters = button("按教材章节学习", actions, _show_chapters)
+ chapters.custom_minimum_size = Vector2(188, 50)
+ UiTheme.apply_primary_button(chapters, 22, 10)
+ var explore_btn = button("组合模块", actions, _begin_explore)
+ explore_btn.custom_minimum_size = Vector2(136, 50)
+ var right = UiTheme.make_card(24, 22, true)
+ right.custom_minimum_size.x = 520
  right.size_flags_vertical = Control.SIZE_SHRINK_CENTER
  lead.add_child(right)
- var rm = margin_box(30, 28)
- right.add_child(rm)
  var rv = VBoxContainer.new()
- rv.alignment = BoxContainer.ALIGNMENT_CENTER
- rv.add_theme_constant_override("separation", 16)
- rm.add_child(rv)
- rv.add_child(label("从一个问题开始", 21, "263342"))
- rv.add_child(label("选择感兴趣的主题，直接进入实验", 14, "667788"))
+ rv.add_theme_constant_override("separation", 12)
+ right.add_child(rv)
+ var right_head = HBoxContainer.new()
+ rv.add_child(right_head)
+ var right_title = label("热门实验直达", 22, UiTheme.INK_PRIMARY)
+ right_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+ right_head.add_child(right_title)
+ right_head.add_child(UiTheme.make_pill("点击即开", UiTheme.BG_MUTED, UiTheme.BORDER_SUBTLE, UiTheme.INK_SECONDARY, 11))
+ var list = VBoxContainer.new()
+ list.add_theme_constant_override("separation", 8)
+ rv.add_child(list)
  for entry in [
-  ["处理机调度   ·   谁先使用 CPU？  →", _home_schedule],
-  ["死锁避免   ·   资源够不够分？  →", _home_banker],
-  ["内存管理   ·   程序如何获得空间？  →", _start_from_home],
-  ["页面置换   ·   内存满了怎么办？  →", _home_replacement]
+  [4, "第 4 章 · 处理机调度", "谁先使用 CPU？", _home_schedule],
+  [5, "第 5 章 · 银行家算法", "这次资源请求能否批准？", _home_banker],
+  [6, "第 6 章 · 动态分区", "程序如何获得连续内存？", _start_from_home],
+  [7, "第 7 章 · 页面置换", "要访问的页不在内存，怎么办？", _home_replacement]
  ]:
-  var entry_button = button(entry[0], rv, entry[1])
-  entry_button.custom_minimum_size.y = 52
- root.add_child(label("选择模块  →  选择问题  →  动手实验", 14, "667788"))
+  _add_home_experiment(list, entry[0], entry[1], entry[2], entry[3])
  return outer
+
+func _add_home_experiment(list: VBoxContainer, chapter_num: int, topic: String, question: String, action: Callable):
+ var ch_color: Dictionary = UiTheme.CHAPTER_COLORS[chapter_num]
+ var entry_button = Button.new()
+ entry_button.custom_minimum_size.y = 74
+ entry_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+ entry_button.tooltip_text = topic
+ entry_button.pressed.connect(action)
+ entry_button.add_theme_stylebox_override("normal", UiTheme.style_box(UiTheme.BG_SUBTLE, UiTheme.BORDER_SUBTLE, 11, 1, 14, 10))
+ entry_button.add_theme_stylebox_override("hover", UiTheme.style_box(ch_color.bg, ch_color.border, 11, 1, 14, 10))
+ entry_button.add_theme_stylebox_override("pressed", UiTheme.style_box(ch_color.bg, ch_color.accent, 11, 1, 14, 10))
+ list.add_child(entry_button)
+ var row = HBoxContainer.new()
+ row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+ row.add_theme_constant_override("separation", 12)
+ row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+ var pad = margin_box(14, 10)
+ pad.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+ pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+ entry_button.add_child(pad)
+ pad.add_child(row)
+ var stripe = ColorRect.new()
+ stripe.color = Color(ch_color.accent)
+ stripe.custom_minimum_size = Vector2(4, 38)
+ stripe.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+ stripe.mouse_filter = Control.MOUSE_FILTER_IGNORE
+ row.add_child(stripe)
+ var text_col = VBoxContainer.new()
+ text_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+ text_col.alignment = BoxContainer.ALIGNMENT_CENTER
+ text_col.add_theme_constant_override("separation", 3)
+ text_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+ row.add_child(text_col)
+ var tag = label(topic, 12, ch_color.ink)
+ tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+ text_col.add_child(tag)
+ var q = label(question, 17, UiTheme.INK_PRIMARY)
+ q.mouse_filter = Control.MOUSE_FILTER_IGNORE
+ text_col.add_child(q)
+ var arrow = label("→", 20, ch_color.accent)
+ arrow.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+ arrow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+ row.add_child(arrow)
+
 func _build_chapters() -> Control:
- var outer = margin_box(52, 38)
+ var outer = margin_box(48, 32)
  outer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+ outer.resized.connect(func():
+  var inset = maxi(40, floori((outer.size.x - 1220.0) / 2.0))
+  outer.add_theme_constant_override("margin_left", inset)
+  outer.add_theme_constant_override("margin_right", inset)
+ )
  var root = VBoxContainer.new()
- root.add_theme_constant_override("separation", 18)
+ root.add_theme_constant_override("separation", 16)
  outer.add_child(root)
  var head = HBoxContainer.new()
+ head.add_theme_constant_override("separation", 12)
  root.add_child(head)
- var title = label("按教材章节学习", 25, "263342")
- title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
- head.add_child(title)
- button("← 返回首页", head, _show_home)
- root.add_child(label("《实用操作系统教程》第 2 版  ·  选择章节进入学习", 14, "667788"))
- root.add_child(spacer(10))
+ var title_col = VBoxContainer.new()
+ title_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+ title_col.add_theme_constant_override("separation", 4)
+ head.add_child(title_col)
+ title_col.add_child(label("按教材章节学习", 28, UiTheme.INK_PRIMARY))
+ title_col.add_child(label("《实用操作系统教程》第 2 版  ·  选择章节进入动手实验或知识点练习", 14, UiTheme.INK_MUTED))
+ var back_home = button("← 返回首页", head, _show_home)
+ back_home.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+ root.add_child(spacer(6))
  var grid = GridContainer.new()
  grid.columns = 3
- grid.add_theme_constant_override("h_separation", 16)
- grid.add_theme_constant_override("v_separation", 16)
+ grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
+ grid.add_theme_constant_override("h_separation", 18)
+ grid.add_theme_constant_override("v_separation", 18)
  root.add_child(grid)
  var names = ["操作系统概述", "进程、线程管理", "进程同步与通信", "处理机调度", "死锁", "内存管理", "虚拟存储管理", "I/O 设备管理", "文件系统"]
  var summaries = ["文件读取 · 缓存与磁盘", "进程状态 · 队列与 PCB", "水果盘 · 信号量 P / V", "FCFS · SJF · HRRN · SRTF · RR", "银行家算法与安全序列", "动态分区 · 分页与分段", "地址转换图解 · 页面置换", "设备速率 · I/O 缓冲", "磁盘块 · 文件索引与位图"]
  for i in names.size():
+  var chapter = i + 1
+  var ch_color: Dictionary = UiTheme.CHAPTER_COLORS[chapter]
+  var has_theory = chapter in [1, 2, 3, 8, 9]
   var chapter_button = Button.new()
-  chapter_button.custom_minimum_size = Vector2(300, 130)
+  chapter_button.custom_minimum_size = Vector2(300, 146)
   chapter_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-  chapter_button.text = "第 %d 章   %s\n%s\n交互实验" % [i+1,names[i],summaries[i]]
-  var chapter = i+1
+  chapter_button.size_flags_vertical = Control.SIZE_EXPAND_FILL
+  chapter_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+  chapter_button.add_theme_stylebox_override("normal", UiTheme.style_box(UiTheme.BG_SURFACE, UiTheme.BORDER_DEFAULT, 14, 1, 0, 0, 8))
+  chapter_button.add_theme_stylebox_override("hover", UiTheme.style_box(ch_color.bg, ch_color.accent, 14, 2, 0, 0, 10))
+  chapter_button.add_theme_stylebox_override("pressed", UiTheme.style_box(ch_color.bg, ch_color.accent, 14, 2, 0, 0, 4))
   chapter_button.pressed.connect(func(): _open_chapter(chapter))
   grid.add_child(chapter_button)
+
+  var card_vbox = VBoxContainer.new()
+  card_vbox.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+  card_vbox.add_theme_constant_override("separation", 0)
+  card_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+  chapter_button.add_child(card_vbox)
+
+  var top_bar_pad = margin_box(16, 0)
+  top_bar_pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+  card_vbox.add_child(top_bar_pad)
+
+  var top_bar = ColorRect.new()
+  top_bar.color = Color(ch_color.accent)
+  top_bar.custom_minimum_size.y = 4
+  top_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+  top_bar_pad.add_child(top_bar)
+
+  var pad = margin_box(18, 14)
+  pad.size_flags_vertical = Control.SIZE_EXPAND_FILL
+  pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+  card_vbox.add_child(pad)
+
+  var inner = VBoxContainer.new()
+  inner.add_theme_constant_override("separation", 10)
+  inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+  pad.add_child(inner)
+
+  var meta = HBoxContainer.new()
+  meta.mouse_filter = Control.MOUSE_FILTER_IGNORE
+  inner.add_child(meta)
+  var badge = UiTheme.make_pill("第 %d 章" % chapter, ch_color.bg, ch_color.border, ch_color.ink, 12)
+  badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+  meta.add_child(badge)
+  var gap = Control.new()
+  gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+  gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+  meta.add_child(gap)
+  var mode_tag = label("实验 + 练习" if has_theory else "交互实验", 12, UiTheme.INK_MUTED)
+  mode_tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+  meta.add_child(mode_tag)
+
+  var ch_title = label(names[i], 20, UiTheme.INK_PRIMARY)
+  ch_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+  inner.add_child(ch_title)
+
+  var ch_summary = label(summaries[i], 13, UiTheme.INK_SECONDARY)
+  ch_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+  ch_summary.mouse_filter = Control.MOUSE_FILTER_IGNORE
+  inner.add_child(ch_summary)
  return outer
 func _show_chapters():
  _cancel()
@@ -569,6 +715,7 @@ func _begin_explore():
  chapter_intro.visible = false
  workspace_screen.visible = true
  topic_open = false
+ modules_expanded = false
  _update_modules()
 func _start_from_home():
  _add_example()
@@ -593,17 +740,20 @@ func _start_experiment():
  if not _has_modules(): return
  selected_topic = "allocation"
  topic_open = true
+ modules_expanded = false
  _update_modules()
 func _start_paging():
  if not _has_modules(): return
  selected_topic = "paging"
  topic_open = true
+ modules_expanded = false
  _cancel()
  _update_modules()
 func _start_address_lab():
  if not (_has_modules() or _has_replacement_modules()): return
  selected_topic = "address"
  topic_open = true
+ modules_expanded = false
  _cancel()
  address_lab.open(_has_replacement_modules())
  _update_modules()
@@ -611,12 +761,14 @@ func _start_schedule():
  if not _has_scheduler_modules(): return
  selected_topic = "schedule"
  topic_open = true
+ modules_expanded = false
  _cancel()
  _update_modules()
 func _start_banker():
  if not _has_banker_modules(): return
  selected_topic = "banker"
  topic_open = true
+ modules_expanded = false
  _cancel()
  _update_modules()
 func _open_semaphore():
@@ -627,28 +779,41 @@ func _start_semaphore():
  if not _has_banker_modules(): return
  selected_topic = "semaphore"
  topic_open = true
+ modules_expanded = false
  _cancel()
  _update_modules()
+func _toggle_modules_panel():
+ modules_expanded = not modules_expanded
+ _update_workspace_focus()
 func _toggle_semaphore_presentation():
  semaphore_presentation = not semaphore_presentation
  _update_workspace_focus()
 func _update_workspace_focus():
  if not semaphore_container.visible:
   semaphore_presentation = false
- library_scroll.visible = not semaphore_presentation
- workspace_heading.visible = not semaphore_presentation
- workspace_slots.visible = not semaphore_presentation
+ var hide_modules = semaphore_presentation or (topic_open and not modules_expanded)
+ if hide_modules:
+  _cancel_module_flights()
+ library_scroll.visible = not hide_modules
+ workspace_heading.visible = not hide_modules
+ workspace_slots.visible = not hide_modules
+ if is_instance_valid(focus_bar):
+  focus_bar.visible = topic_open and not semaphore_presentation
+ if is_instance_valid(toggle_modules_button):
+  toggle_modules_button.text = "收起模块区 ▴" if modules_expanded else "展开模块区 ▾"
  semaphore_lab.set_presentation(semaphore_presentation)
 func _start_replacement():
  if not _has_replacement_modules(): return
  selected_topic = "replacement"
  topic_open = true
+ modules_expanded = false
  _cancel()
  _update_modules()
 func _back_to_topics():
  _cancel()
  _refresh()
  topic_open = false
+ modules_expanded = false
  _update_modules()
 
 func _add_module(id: String):
@@ -663,7 +828,7 @@ func _add_module(id: String):
 func _animate_after_layout(id: String, from_rect: Rect2):
  var generation = module_generation
  await get_tree().process_frame
- if not is_inside_tree() or not workspace_screen.visible or not module_state[id] or generation != module_generation: return
+ if not is_inside_tree() or not workspace_screen.visible or not module_state[id] or generation != module_generation or not module_slots[id].is_visible_in_tree(): return
  _animate_module(id, from_rect, module_slots[id].get_global_rect())
 
 func _animate_module(id: String, from_rect: Rect2, to_rect: Rect2):
@@ -672,8 +837,8 @@ func _animate_module(id: String, from_rect: Rect2, to_rect: Rect2):
  flight.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
  flight.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
  flight.mouse_filter = Control.MOUSE_FILTER_IGNORE
- flight.add_theme_color_override("font_color", Color("216e68"))
- flight.add_theme_stylebox_override("normal", style("e4f3f0", "8bc8bc", 10, 1, 8))
+ flight.add_theme_color_override("font_color", Color(UiTheme.SEM_SUCCESS_INK))
+ flight.add_theme_stylebox_override("normal", UiTheme.style_box(UiTheme.SEM_SUCCESS_BG, UiTheme.SEM_SUCCESS_BORDER, 10, 1, 8, 6))
  add_child(flight)
  module_flights.append(flight)
  flight.global_position = from_rect.position
@@ -696,6 +861,7 @@ func _remove_module(id: String):
  if not module_state.has(id): return
  module_state[id] = false
  topic_open = false
+ modules_expanded = false
  _cancel()
  _refresh()
  _update_modules()
@@ -704,6 +870,7 @@ func _clear_modules():
  _cancel()
  for id in module_state: module_state[id] = false
  topic_open = false
+ modules_expanded = false
  _refresh()
  _update_modules()
 func _add_example():
@@ -736,12 +903,21 @@ func _add_virtual_example():
  _update_modules()
 func _update_modules():
  var count = 0
+ var labels_map = {"program": "程序", "os": "操作系统", "memory": "内存", "process": "进程", "cpu": "CPU", "resource": "资源", "storage": "外存"}
+ var desc_map = {"program": "提出内存申请", "os": "管理系统资源", "memory": "提供存储空间", "process": "等待资源与执行", "cpu": "执行进程", "resource": "供进程申请", "storage": "存放未驻留页面"}
+ if is_instance_valid(focus_pills):
+  for child in focus_pills.get_children():
+   focus_pills.remove_child(child)
+   child.queue_free()
  for id in module_state:
-  if module_state[id]: count += 1
+  if module_state[id]:
+   count += 1
+   if is_instance_valid(focus_pills):
+    focus_pills.add_child(UiTheme.make_pill(labels_map[id], UiTheme.SEM_SUCCESS_BG, UiTheme.SEM_SUCCESS_BORDER, UiTheme.SEM_SUCCESS_INK, 12))
   module_slots[id].set_active(module_state[id])
   module_slots[id].visible = module_state[id]
   module_buttons[id].visible = not module_state[id]
-  module_buttons[id].text = {"program": "程序", "os": "操作系统", "memory": "内存", "process": "进程", "cpu": "CPU", "resource": "资源", "storage": "外存"}[id] + ("     ✓\n已添加" if module_state[id] else "     ＋\n" + {"program": "提出内存申请", "os": "管理系统资源", "memory": "提供存储空间", "process": "等待资源与执行", "cpu": "执行进程", "resource": "供进程申请", "storage": "存放未驻留页面"}[id])
+  module_buttons[id].text = labels_map[id] + ("   ✓\n已添加" if module_state[id] else "   ＋\n" + desc_map[id])
  var memory_ready = _has_modules()
  var scheduler_ready = _has_scheduler_modules()
  var banker_ready = _has_banker_modules()
@@ -783,19 +959,10 @@ func _toggle_comparison():
  comparison_panel.visible = not comparison_panel.visible
 
 func style(fill: String, border: String, radius: int, width: int, padding: int) -> StyleBoxFlat:
- var box = StyleBoxFlat.new()
- box.bg_color = Color(fill)
- box.border_color = Color(border)
- box.set_border_width_all(width)
- box.set_corner_radius_all(radius)
- box.content_margin_left = padding
- box.content_margin_right = padding
- box.content_margin_top = 7
- box.content_margin_bottom = 7
- return box
+ return UiTheme.style_box(fill, border, radius, width, padding, 7)
 func panel(fill: String, border: String) -> PanelContainer:
  var p = PanelContainer.new()
- p.add_theme_stylebox_override("panel", style(fill, border, 12, 1, 0))
+ p.add_theme_stylebox_override("panel", UiTheme.style_box(fill, border, 12, 1, 0, 0, 6))
  return p
 func margin_box(horizontal: int, vertical: int) -> MarginContainer:
  var m = MarginContainer.new()
@@ -818,6 +985,7 @@ func button(text: String, parent: Control, callback: Callable) -> Button:
  var b = Button.new()
  b.text = text
  b.custom_minimum_size.y = 38
+ b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
  b.pressed.connect(callback)
  parent.add_child(b)
  return b
@@ -1027,6 +1195,13 @@ func _next_step():
   phase.text = "分配完成"
   note.text = "分配完成。点击程序区块可回收；相邻的空闲区会自动合并。"
   result.text = "已分配 %s %s，起始地址 %s %s，剩余 %s %s。" % [_fmt(amount), _unit(), _fmt(s.start), _unit(), _fmt(remainder), _unit()]
+func _cycle_alloc_speed():
+ var speeds = [["0.5x", 2.0], ["1x", 1.1], ["2x", 0.55]]
+ alloc_speed_index = (alloc_speed_index + 1) % speeds.size()
+ alloc_speed_button.text = speeds[alloc_speed_index][0]
+ if is_instance_valid(timer):
+  timer.wait_time = speeds[alloc_speed_index][1]
+
 func _on_play():
  if not _has_modules(): return
  if running:

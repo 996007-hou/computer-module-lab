@@ -3,6 +3,7 @@ extends VBoxContainer
 signal back_requested
 signal replacement_requested
 
+const UiTheme = preload("res://ui_theme.gd")
 const Paging = preload("res://paging_model.gd")
 const SEGMENTS = [
  {"name":"代码", "base":1024, "length":600},
@@ -41,17 +42,22 @@ func _ready():
  head.add_theme_constant_override("separation", 10)
  add_child(head)
  _button("← 主题", head, func(): back_requested.emit())
- var title = _label("地址转换图解", 20, "263342")
+ var title = _label("地址转换图解", 20, UiTheme.INK_PRIMARY)
  title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+ title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
  head.add_child(title)
  replacement = _button("页面置换 →", head, func(): replacement_requested.emit())
 
- intro = _label("", 15, "536575")
+ intro = _label("", 15, UiTheme.INK_SECONDARY)
  add_child(intro)
+ var inputs_card = UiTheme.make_card(14, 10, false, UiTheme.BG_SUBTLE, UiTheme.BORDER_SUBTLE, 10)
+ add_child(inputs_card)
  var inputs = HBoxContainer.new()
- inputs.add_theme_constant_override("separation", 9)
- add_child(inputs)
+ inputs.add_theme_constant_override("separation", 10)
+ inputs_card.add_child(inputs)
  mode = OptionButton.new()
+ mode.custom_minimum_size = Vector2(160, 38)
+ mode.size_flags_vertical = Control.SIZE_SHRINK_CENTER
  mode.add_item("基本分页")
  mode.add_item("基本分段")
  mode.add_item("基本段页式")
@@ -59,17 +65,24 @@ func _ready():
  mode.add_item("请求段页式")
  inputs.add_child(mode)
  segment = OptionButton.new()
+ segment.custom_minimum_size = Vector2(120, 38)
+ segment.size_flags_vertical = Control.SIZE_SHRINK_CENTER
  for i in SEGMENTS.size():
   segment.add_item("段 %d · %s" % [i, SEGMENTS[i].name])
  inputs.add_child(segment)
- input_hint = _label("", 14, "536575")
+ input_hint = _label("", 14, UiTheme.INK_SECONDARY)
  input_hint.autowrap_mode = TextServer.AUTOWRAP_OFF
+ input_hint.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+ input_hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
  inputs.add_child(input_hint)
  address = LineEdit.new()
- address.custom_minimum_size.x = 95
+ address.custom_minimum_size = Vector2(104, 38)
+ address.size_flags_vertical = Control.SIZE_SHRINK_CENTER
  address.text = "1300"
  inputs.add_child(address)
- _button("恢复示例", inputs, _reset_example)
+ var reset_btn = _button("恢复示例", inputs, _reset_example)
+ reset_btn.custom_minimum_size.y = 38
+ reset_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 
  columns = HBoxContainer.new()
  columns.add_theme_constant_override("separation", 12)
@@ -81,9 +94,9 @@ func _ready():
  _add_column(columns)
  for i in 2:
   var line = Line2D.new()
-  line.width = 2.0
+  line.width = 2.4
   line.antialiased = true
-  line.default_color = Color("357c6f")
+  line.default_color = Color("059669")
   columns.add_child(line)
   connections.append(line)
  columns.resized.connect(_queue_connections)
@@ -91,16 +104,18 @@ func _ready():
  visibility_changed.connect(_queue_connections)
 
  var controls = HBoxContainer.new()
- controls.add_theme_constant_override("separation", 9)
+ controls.add_theme_constant_override("separation", 10)
  add_child(controls)
  previous = _button("← 上一步", controls, func(): _go_to(step - 1))
  next = _button("下一步 →", controls, func(): _go_to(step + 1))
- progress = _label("", 13, "536575")
+ UiTheme.apply_primary_button(next)
+ progress = _label("", 13, UiTheme.INK_MUTED)
  progress.autowrap_mode = TextServer.AUTOWRAP_OFF
+ progress.size_flags_vertical = Control.SIZE_SHRINK_CENTER
  controls.add_child(progress)
- result = _label("", 16, "263342")
+ result = _label("", 16, UiTheme.INK_PRIMARY)
  add_child(result)
- add_child(_label("图中的块指内存页框。读写文件时的磁盘块属于外存，可在第 8、9 章对照学习。", 13, "536575"))
+ add_child(_label("图中的块指内存页框。读写文件时的磁盘块属于外存，可在第 8、9 章对照学习。", 13, UiTheme.INK_MUTED))
 
  mode.item_selected.connect(func(_index): _reset_example())
  segment.item_selected.connect(func(_index): _begin_access())
@@ -348,19 +363,19 @@ func _add_column(parent: HBoxContainer):
 
 func _card(column: int, row: int, text: String, active: bool):
  var item: Array = cards[column][row]
- var box = StyleBoxFlat.new()
- box.bg_color = Color("e4f3f0" if active else "ffffff")
- box.border_color = Color("82b9ac" if active else "dce4ec")
- box.set_border_width_all(1)
- box.set_corner_radius_all(8)
- box.set_content_margin_all(8)
+ var box = UiTheme.style_box(
+  UiTheme.SEM_SUCCESS_BG if active else UiTheme.BG_SURFACE,
+  UiTheme.SEM_SUCCESS_BORDER if active else UiTheme.BORDER_DEFAULT,
+  10, 2 if active else 1, 12, 9
+ )
  item[0].add_theme_stylebox_override("panel", box)
+ item[1].add_theme_color_override("font_color", Color(UiTheme.SEM_SUCCESS_INK if active else UiTheme.INK_PRIMARY))
  item[1].text = text
  item[0].show()
 
 func _add_connection_gap():
  var space = Control.new()
- space.custom_minimum_size.x = 28
+ space.custom_minimum_size.x = 32
  columns.add_child(space)
 
 func _queue_connections():
@@ -376,11 +391,18 @@ func _update_connections():
 func _connect_cards(line: Line2D, source: Control, target: Control):
  var start = source.global_position - columns.global_position + Vector2(source.size.x, source.size.y / 2)
  var end = target.global_position - columns.global_position + Vector2(0, target.size.y / 2)
- var midpoint = (start.x + end.x) / 2
- line.points = PackedVector2Array([
-  start, Vector2(midpoint, start.y), Vector2(midpoint, end.y), end,
-  end + Vector2(-6, -4), end, end + Vector2(-6, 4)
- ])
+ var dx = absf(end.x - start.x) * 0.5
+ var c1 = start + Vector2(dx, 0)
+ var c2 = end - Vector2(dx, 0)
+ var pts: PackedVector2Array = []
+ var steps_n := 16
+ for i in steps_n + 1:
+  var t = float(i) / float(steps_n)
+  pts.append(start.bezier_interpolate(c1, c2, end, t))
+ pts.append(end + Vector2(-7, -4))
+ pts.append(end)
+ pts.append(end + Vector2(-7, 4))
+ line.points = pts
 
 func _label(text: String, size: int, color: String) -> Label:
  var label = Label.new()
