@@ -11,6 +11,8 @@ const SEGMENTS = [
 ]
 const SEGMENT_PAGES = [[4, 5], [2, 1], [0]]
 const PAGED_SEGMENT_LENGTHS = [1536, 2048, 768]
+const PAGE_SIZE = 1024
+enum Mode { PAGING, SEGMENT, SEGMENT_PAGING, DEMAND_SEGMENT, DEMAND_SEGMENT_PAGING }
 
 var mode: OptionButton
 var segment: OptionButton
@@ -30,6 +32,8 @@ var logical_row := -1
 var table_row := -1
 var physical_row := -1
 var step := 0
+var resident_units: Dictionary = {}
+var access_was_resident := false
 
 func _ready():
  add_theme_constant_override("separation", 12)
@@ -48,9 +52,11 @@ func _ready():
  inputs.add_theme_constant_override("separation", 9)
  add_child(inputs)
  mode = OptionButton.new()
- mode.add_item("分页 · 固定大小")
- mode.add_item("分段 · 按用途划分")
- mode.add_item("段页式 · 段内再分页")
+ mode.add_item("基本分页")
+ mode.add_item("基本分段")
+ mode.add_item("基本段页式")
+ mode.add_item("请求分段")
+ mode.add_item("请求段页式")
  inputs.add_child(mode)
  segment = OptionButton.new()
  for i in SEGMENTS.size():
@@ -97,8 +103,8 @@ func _ready():
  add_child(_label("图中的块指内存页框。读写文件时的磁盘块属于外存，可在第 8、9 章对照学习。", 13, "536575"))
 
  mode.item_selected.connect(func(_index): _reset_example())
- segment.item_selected.connect(func(_index): _go_to(0))
- address.text_changed.connect(func(_value): _go_to(0))
+ segment.item_selected.connect(func(_index): _begin_access())
+ address.text_changed.connect(func(_value): _begin_access())
  _render()
 
 func open(can_replace: bool):
@@ -113,32 +119,53 @@ static func translate_segment(index: int, offset_text: String) -> Dictionary:
  return {"ok":true, "offset":offset, "physical":selected.base + offset}
 
 func _reset_example():
+ resident_units.clear()
  segment.select(0)
- address.text = "120" if mode.selected == 1 else "1300"
- _go_to(0)
+ address.text = "120" if mode.selected in [Mode.SEGMENT, Mode.DEMAND_SEGMENT] else "1300"
+ _begin_access()
+
+func _begin_access():
+ access_was_resident = false
+ if mode.selected >= Mode.DEMAND_SEGMENT:
+  var info = _demand_address()
+  access_was_resident = info.ok and resident_units.has(info.unit)
+ step = 0
+ _render()
 
 func _go_to(index: int):
  step = clampi(index, 0, 2)
+ if mode.selected >= Mode.DEMAND_SEGMENT:
+  var info = _demand_address()
+  if info.ok and not access_was_resident:
+   step = clampi(index, 0, 3)
+   if step >= 2:
+    resident_units[info.unit] = true
+   else:
+    resident_units.erase(info.unit)
  _render()
 
 func _render():
- var paged = mode.selected == 0
+ var paged = mode.selected == Mode.PAGING
  segment.visible = not paged
  input_hint.text = "逻辑地址（字节）" if paged else "段内偏移（字节）"
  intro.text = [
   "程序按 1 KB 划成页，物理内存按同样大小划成块（页框）。页表告诉我们每页放在哪个块。",
   "程序按用途划成不同长度的段。段表给出每段的起始地址和长度，访问前先检查段内偏移。",
-  "先用段号查段表，找到该段的页表，再把段内偏移拆成页号和页内偏移。图中每页与每块都是 1 KB。"
+  "先用段号查段表，找到该段的页表，再把段内偏移拆成页号和页内偏移。图中每页与每块都是 1 KB。",
+  "访问未驻留的段时，先处理缺段，再从外存调入整个段。改动段号或偏移可发起下一次访问。",
+  "先查段表，再查该段的页表。缺页时只调入本次访问的页。改动段号或偏移可发起下一次访问。"
  ][mode.selected]
  titles[0].text = "程序的逻辑地址空间"
- titles[1].text = ["页表", "段表", "段表 → 对应段的页表"][mode.selected]
+ titles[1].text = ["页表", "段表", "段表 → 对应段的页表", "段表 · 驻留状态", "段表 → 页表 · 驻留状态"][mode.selected]
  titles[2].text = "物理内存"
  if paged:
   _render_paging()
- elif mode.selected == 1:
+ elif mode.selected == Mode.SEGMENT:
   _render_segments()
- else:
+ elif mode.selected == Mode.SEGMENT_PAGING:
   _render_segment_pages()
+ else:
+  _render_demand()
  _queue_connections()
 
 func _render_paging():
@@ -225,10 +252,80 @@ func _render_segment_pages():
  ]
  _show_result({"ok":true}, steps)
 
-func _show_result(info: Dictionary, steps: Array[String]):
+func _demand_address() -> Dictionary:
+ var selected = segment.selected
+ var paged = mode.selected == Mode.DEMAND_SEGMENT_PAGING
+ var length: int = PAGED_SEGMENT_LENGTHS[selected] if paged else SEGMENTS[selected].length
+ var input = address.text.strip_edges()
+ var offset = int(input)
+ if not input.is_valid_int() or offset < 0 or offset >= length:
+  return {"ok":false, "error":"段 %d 的段内偏移应为 0～%d。越界时停止访问。" % [selected, length - 1]}
+ if not paged:
+  return {"ok":true, "unit":selected, "row":selected, "offset":offset, "physical":SEGMENTS[selected].base + offset}
+ @warning_ignore("integer_division")
+ var page = offset / PAGE_SIZE
+ var frame: int = SEGMENT_PAGES[selected][page]
+ return {"ok":true, "unit":frame, "row":page, "offset":offset, "physical":frame * PAGE_SIZE + offset % PAGE_SIZE}
+
+func _render_demand():
+ var selected = segment.selected
+ var paged = mode.selected == Mode.DEMAND_SEGMENT_PAGING
+ var info = _demand_address()
+ logical_row = selected if info.ok else -1
+ table_row = info.get("row", -1)
+ physical_row = -1
+ for i in SEGMENTS.size():
+  var length: int = PAGED_SEGMENT_LENGTHS[i] if paged else SEGMENTS[i].length
+  _card(0, i, "段 %d · %s · %d 字节" % [i, SEGMENTS[i].name, length], i == selected)
+ for i in 3:
+  if paged and i >= SEGMENT_PAGES[selected].size():
+   cards[1][i][0].hide()
+   continue
+  var unit: int = SEGMENT_PAGES[selected][i] if paged else i
+  var name_text = "段 %d 的页 %d" % [selected, i] if paged else "段 %d" % i
+  var location = "页框 %d" % unit if paged else "基址 %d" % SEGMENTS[i].base
+  var state = "在内存 · " + location if resident_units.has(unit) else "在外存"
+  _card(1, i, "%s · %s" % [name_text, state], step >= 1 and i == table_row)
+ var order = [0, 1, 2, 3, 4, 5] if paged else [1, 0, 2]
+ for i in 6:
+  if i >= order.size():
+   cards[2][i][0].hide()
+   continue
+  var unit: int = order[i]
+  var loaded = resident_units.has(unit)
+  if loaded and info.ok and unit == info.unit: physical_row = i
+  var label_text: String
+  if paged:
+   var owner = "空闲"
+   if loaded:
+    for segment_index in SEGMENT_PAGES.size():
+     var page: int = SEGMENT_PAGES[segment_index].find(unit)
+     if page >= 0: owner = "段 %d · 页 %d" % [segment_index, page]
+   label_text = "页框 %d · %s" % [unit, owner]
+  else:
+   var entry: Dictionary = SEGMENTS[unit]
+   label_text = "%d～%d · %s" % [entry.base, entry.base + entry.length - 1, entry.name + "段" if loaded else "空闲"]
+  _card(2, i, label_text, step >= 2 and i == physical_row)
+ var steps: Array[String] = []
+ var phases = ["读逻辑地址", "查驻留状态", "访存"]
+ if info.ok:
+  var target = "段 %d 的页 %d" % [selected, info.row] if paged else "段 %d" % selected
+  var location = "页框 %d" % info.unit if paged else "基址 %d 的连续区域" % SEGMENTS[selected].base
+  var calculation = "%d × %d + %d" % [info.unit, PAGE_SIZE, info.offset % PAGE_SIZE] if paged else "%d + %d" % [SEGMENTS[selected].base, info.offset]
+  steps.append("段 %d 的偏移为 %d 字节，未越界。即将查找%s。" % [selected, info.offset, target])
+  if access_was_resident:
+   steps.append("命中。%s已驻留在内存，查表得到%s。" % [target, location])
+  else:
+   steps.append("%s。%s未驻留，触发中断，操作系统将从外存调入。" % ["缺页" if paged else "缺段", target])
+   steps.append("将%s从外存调入%s，更新%s的驻留状态。" % [target, location, "页表" if paged else "段表"])
+   phases = ["读逻辑地址", "查驻留状态", "从外存调入", "重试访存"]
+  steps.append("%s物理地址 = %s = %d 字节。" % ["" if access_was_resident else "重试成功。", calculation, info.physical])
+ _show_result(info, steps, phases)
+
+func _show_result(info: Dictionary, steps: Array[String], phases: Array = ["读逻辑地址", "查表", "得到物理地址"]):
  previous.disabled = not info.ok or step == 0
- next.disabled = not info.ok or step == 2
- progress.text = ["① 读逻辑地址", "② 查表", "③ 得到物理地址"][step] if info.ok else "检查输入"
+ next.disabled = not info.ok or step >= steps.size() - 1
+ progress.text = "%d / %d · %s" % [step + 1, phases.size(), phases[step]] if info.ok else "检查输入"
  result.text = steps[step] if info.ok else info.error
  result.add_theme_color_override("font_color", Color("263342" if info.ok else "a45225"))
 
@@ -273,7 +370,7 @@ func _update_connections():
  for connection in connections: connection.clear_points()
  if not is_visible_in_tree() or logical_row < 0 or step == 0: return
  _connect_cards(connections[0], cards[0][logical_row][0], cards[1][table_row][0])
- if step == 2:
+ if step >= 2 and physical_row >= 0:
   _connect_cards(connections[1], cards[1][table_row][0], cards[2][physical_row][0])
 
 func _connect_cards(line: Line2D, source: Control, target: Control):

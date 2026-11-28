@@ -14,6 +14,12 @@ func run_tests():
  var f=Replace.simulate("1,2,1,3","2",0)
  check(f.events[3].victim==1 and f.events[3].frames==[3,2],"FIFO does not update on hit")
  check(f.events[2].order_after==[1,2],"FIFO entry order is stable on hit")
+ var clock=Replace.simulate("1,2,3,2,4,2,5","3",Replace.Algorithm.CLOCK)
+ check(clock.faults==5 and clock.hits==2,"CLOCK counts hits and faults")
+ check(clock.events[4].cleared==[0,1,2] and clock.events[4].victim==1 and clock.events[4].hand==1,"CLOCK clears bits on a full turn")
+ check(clock.events[5].use_bits==[1,1,0] and clock.events[5].hand==1,"CLOCK hit restores the bit and keeps the hand")
+ check(clock.events[6].cleared==[1] and clock.events[6].victim==3 and clock.events[6].hand==0,"CLOCK skips a recently used page and wraps the hand")
+ check(Replace.simulate("1,2","1",Replace.Algorithm.CLOCK).events[1].victim==1,"CLOCK handles a single frame")
  var belady="1,2,3,4,1,2,5,1,2,3,4,5"
  check(Replace.simulate(belady,"3",0).faults==9 and Replace.simulate(belady,"4",0).faults==10,"FIFO Belady example")
  check(not Replace.simulate("1,2","0",0).ok,"invalid frame count")
@@ -48,6 +54,30 @@ func run_tests():
  diagram.segment.select(2)
  diagram.segment.item_selected.emit(2)
  check(diagram.next.disabled and diagram.result.text.contains("0～767"),"segmented paging rejects padding past the segment")
+ for kind in [diagram.Mode.DEMAND_SEGMENT, diagram.Mode.DEMAND_SEGMENT_PAGING]:
+  var paged: bool = kind == diagram.Mode.DEMAND_SEGMENT_PAGING
+  diagram.mode.select(kind)
+  diagram.mode.item_selected.emit(kind)
+  diagram.next.pressed.emit()
+  check(diagram.result.text.contains("缺页" if paged else "缺段") and diagram.resident_units.is_empty(),"demand fault precedes loading")
+  diagram.next.pressed.emit()
+  check(diagram.resident_units.size()==1 and diagram.physical_row==(5 if paged else 1),"one page or one entire segment is loaded")
+  diagram.previous.pressed.emit()
+  check(diagram.resident_units.is_empty() and diagram.physical_row==-1,"going back restores pre-load state")
+  diagram.next.pressed.emit()
+  diagram.next.pressed.emit()
+  check(diagram.next.disabled and diagram.result.text.contains("5396 字节" if paged else "1144 字节"),"retry translates loaded address")
+  diagram.address.text = "1301" if paged else "121"
+  diagram.address.text_changed.emit(diagram.address.text)
+  diagram.next.pressed.emit()
+  check(diagram.result.text.contains("命中"),"repeated access to resident unit hits")
+  diagram.address.text = "0" if paged else "600"
+  diagram.address.text_changed.emit(diagram.address.text)
+  if paged:
+   diagram.next.pressed.emit()
+   check(diagram.result.text.contains("缺页") and diagram.resident_units.size()==1,"another page in the same segment still faults")
+  else:
+   check(diagram.next.disabled and diagram.resident_units.size()==1,"out-of-bounds access does not change the segment table")
  diagram.replacement_requested.emit()
  check(app.replacement_container.visible,"address diagram returns to replacement")
  lab.compare_toggle.button_pressed=true
@@ -60,6 +90,11 @@ func run_tests():
  lab.algorithms.select(1)
  lab._changed("")
  check(lab.data.faults==9 and lab.step==0,"LRU recalculates")
+ lab.algorithms.select(Replace.Algorithm.CLOCK)
+ lab.algorithms.item_selected.emit(Replace.Algorithm.CLOCK)
+ check(lab.frame_cards[0].text.contains("访问位 0 · 指针") and lab.compare_label.text.contains("CLOCK 缺页"),"CLOCK displays initial hand and comparison")
+ for i in 4: lab._next()
+ check(lab.detail.text.contains("0 → 1 → 2") and lab.frame_cards[1].text.contains("访问位 0 · 指针"),"CLOCK displays scan and updated hand")
  lab._belady()
  check(lab.algorithms.selected==0 and lab.data.faults==9,"load Belady example")
  app._remove_module("storage")

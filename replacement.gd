@@ -35,7 +35,7 @@ func _ready():
  title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
  head.add_child(title)
  var address_button=Button.new()
- address_button.text="页、块、段图解 →"
+ address_button.text="地址转换与请求调入 →"
  address_button.pressed.connect(func(): address_requested.emit())
  head.add_child(address_button)
  head.add_child(_label("教材第 7 章 7.3 · 请求分页",13,"667788"))
@@ -51,6 +51,7 @@ func _ready():
  algorithms=OptionButton.new()
  algorithms.add_item("先进先出 FIFO")
  algorithms.add_item("最近最少使用 LRU")
+ algorithms.add_item("时钟 CLOCK")
  row.add_child(algorithms)
  var reset=Button.new()
  reset.text="恢复示例"
@@ -142,7 +143,8 @@ func _update_compare():
  if not compare_label.visible: return
  var fifo=Model.simulate(refs.text,frames.text,0)
  var lru=Model.simulate(refs.text,frames.text,1)
- compare_label.text="同一访问序列的完整结果：FIFO 缺页 %d 次  ·  LRU 缺页 %d 次。" % [fifo.faults,lru.faults]
+ var clock=Model.simulate(refs.text,frames.text,Model.Algorithm.CLOCK)
+ compare_label.text="同一访问序列的完整结果：FIFO 缺页 %d 次  ·  LRU 缺页 %d 次  ·  CLOCK 缺页 %d 次。" % [fifo.faults,lru.faults,clock.faults]
 func _render():
  player.set_state(data.ok, step, data.get("events", []).size())
  view.update_grid(data,step)
@@ -158,7 +160,7 @@ func _render():
  explanation.add_theme_color_override("font_color",Color("263342"))
  if step==0:
   explanation.text="页框为空；点击下一步，观察每次访问是否缺页。"
-  detail.text="FIFO 按进入内存的先后置换；LRU 置换最久未使用的页面。"
+  detail.text="FIFO 按进入内存的先后置换；LRU 置换最久未使用的页面；CLOCK 从指针位置扫描，访问位为 1 时清零并跳过，为 0 时换出。"
   summary.text=""
   return
  var e=data.events[step-1]
@@ -168,6 +170,14 @@ func _render():
   explanation.text="访问页 %d：缺页，将其放入空闲页框 %d。" % [e.page,e.frame]
  else:
   explanation.text="访问页 %d：缺页，换出页 %d，放入页框 %d。" % [e.page,e.victim,e.frame]
+ if data.algorithm == Model.Algorithm.CLOCK:
+  _render_clock_detail(e)
+ else:
+  _render_order_detail(e)
+ summary.text="已访问 %d 次  ·  缺页 %d 次  ·  命中 %d 次" % [step,e.faults,step-e.faults]
+ if step==data.events.size(): summary.text += "  ·  缺页率 %.1f%%" % (100.0*e.faults/step)
+
+func _render_order_detail(e: Dictionary):
  var order_values: Array=[]
  for page in e.order_after: order_values.append(str(page))
  var order_text=" → ".join(order_values)
@@ -178,8 +188,19 @@ func _render():
  else:
   detail.text="命中不会改变 FIFO 的进入顺序。" if algorithms.selected==0 else "命中后，将该页记为最近使用。"
  detail.text += "  当前顺序（%s）：%s。" % ["最早进入 → 最晚进入" if algorithms.selected==0 else "最久未用 → 最近使用",order_text]
- summary.text="已访问 %d 次  ·  缺页 %d 次  ·  命中 %d 次" % [step,e.faults,step-e.faults]
- if step==data.events.size(): summary.text += "  ·  缺页率 %.1f%%" % (100.0*data.faults/step)
+
+func _render_clock_detail(e: Dictionary):
+ if not e.fault:
+  detail.text="命中后，将页框 %d 的访问位置为 1，指针保持不动。" % e.frame
+ elif e.victim < 0:
+  detail.text="指针找到空闲页框 %d，装入后将访问位置为 1，指针前进一格。" % e.frame
+ else:
+  var cleared: PackedStringArray = []
+  for index in e.cleared: cleared.append(str(index))
+  detail.text=""
+  if not cleared.is_empty():
+   detail.text="依次清零并跳过页框 %s。 " % " → ".join(cleared)
+  detail.text += "找到访问位为 0 的页框 %d，换出页 %d；新页的访问位为 1，指针前进一格。" % [e.frame,e.victim]
 
 func _render_snapshot():
  for card in frame_cards: card.hide()
@@ -200,6 +221,9 @@ func _render_snapshot():
   var content = "空闲" if page < 0 else "页 %d" % page
   if active and event.victim >= 0: content = "页 %d 换成页 %d" % [event.victim,page]
   card.text = "页框 %d\n%s" % [i,content]
+  if data.algorithm == Model.Algorithm.CLOCK:
+   card.text += "\n访问位 %d" % (event.use_bits[i] if step > 0 else 0)
+   if i == event.get("hand",0): card.text += " · 指针"
   var box = StyleBoxFlat.new()
   box.bg_color = Color("f7e5b5" if active and event.fault else "e4f3f0" if active else "ffffff")
   box.border_color = Color("dce4ec")
